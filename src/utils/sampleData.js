@@ -859,8 +859,8 @@ function drive(start, eastbound, states, random) {
  * back westbound, and eastbound again for the 7:21:08 check-in, stopping
  * wherever the simulated signals are red. With `oneWay`, only that last
  * eastbound run: the time-space tools plot distance travelled, which a round
- * trip keeps adding to on the way back. 1 Hz GPS with a metre or two of
- * sideways scatter, and a smooth climb of about 16 m eastward. Times carry no zone, so they read as
+ * trip keeps adding to on the way back. 1 Hz GPS whose error drifts by a
+ * metre or so, and a smooth climb of about 16 m eastward. Times carry no zone, so they read as
  * the same local clock as the controller logs in any browser.
  */
 export function sampleGpx({ oneWay = false } = {}) {
@@ -880,12 +880,16 @@ export function sampleGpx({ oneWay = false } = {}) {
 
   const length = (ROUTE.east - ROUTE.west) * M_PER_DEG_LON;
   const pts = [];
+  // GPS error drifts rather than jumping: a fresh metre or two each second
+  // made a bus standing at a red light look like it was doing 4 to 7 mph.
+  const drift = { along: 0, across: 0 };
   runs.forEach((run) => {
     const eastbound = run !== b;
     for (const { t, x } of run.samples) {
-      const scatter = () => between(random, -1.5, 1.5);
-      const lat = (eastbound ? EB_LAT : WB_LAT) + scatter() / 111320;
-      const lon = ROUTE.west + (x + scatter()) / M_PER_DEG_LON;
+      drift.along = 0.85 * drift.along + between(random, -0.35, 0.35);
+      drift.across = 0.85 * drift.across + between(random, -0.35, 0.35);
+      const lat = (eastbound ? EB_LAT : WB_LAT) + drift.across / 111320;
+      const lon = ROUTE.west + (x + drift.along) / M_PER_DEG_LON;
       // a smooth climb: random scatter here adds up into a gain several
       // times the real one
       const ele = 1612 + (16 * x) / length + 0.8 * Math.sin(x / 160);

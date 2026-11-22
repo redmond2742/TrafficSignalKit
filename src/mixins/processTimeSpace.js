@@ -42,6 +42,8 @@ export default {
                 value: 0,
                 unit: "Seconds",
               },
+              // the trip in numbers, for the page's summary tiles; null until plotted
+              gpxSummary: null,
               scatterData: [],
               colorsData: [],
               inputData: "",
@@ -367,6 +369,16 @@ export default {
               0.68181818
             ).toFixed(1);
             this.avgSpeed.unit = "MPH";
+
+            this.gpxSummary = {
+              start: gpxFile[0].time,
+              end: gpxFile[gpxFileLength - 1].time,
+              seconds: totalSeconds,
+              feet: totalCumlDistance,
+              mph: totalSeconds > 0 ? (totalCumlDistance / totalSeconds) * 0.68181818 : null,
+              stops,
+              stoppedSeconds: totalStopDuration,
+            };
           },
           isStaticObject(staticObj){
             console.log(staticObj);

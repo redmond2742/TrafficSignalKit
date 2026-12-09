@@ -173,7 +173,7 @@ test('About and the blog sit at the foot of Misc, under their own heading', () =
   assert.ok(sections[0].items.length > 5);
 });
 
-test('Beyond Signal Kit links out to the four related sites, after the tool menus', () => {
+test('Beyond Signal Kit links out to the related sites, after the tool menus', () => {
   assert.equal(BEYOND_SIGNAL_KIT.label, 'Beyond Signal Kit');
   const hrefs = BEYOND_SIGNAL_KIT.links.map((l) => l.href);
   assert.deepEqual(hrefs, [
@@ -181,6 +181,7 @@ test('Beyond Signal Kit links out to the four related sites, after the tool menu
     'https://app.gtss.dev',
     'https://intersectionmix.net',
     'https://openroad-landing.onrender.com/',
+    'https://github.com/redmond2742/Signal-Pulse-MCP',
   ]);
   for (const link of BEYOND_SIGNAL_KIT.links) {
     assert.ok(link.title && link.description, link.href);

@@ -97,7 +97,8 @@ export const NAV_GROUPS = [
 /**
  * Related projects on other sites, for the last menu in the bar. Each opens
  * in a new tab. Descriptions follow each site's own, or for gtss.dev the
- * blog's (ConfigureOnceWithGtssPost.vue), since its page carries none.
+ * blog's (ConfigureOnceWithGtssPost.vue), since its page carries none;
+ * Signal Pulse MCP's is the owner's wording.
  */
 export const BEYOND_SIGNAL_KIT = {
   id: "beyond",
@@ -122,6 +123,11 @@ export const BEYOND_SIGNAL_KIT = {
       title: "OpenRoad",
       description: "An iOS app that records your drive as roadway data",
       href: "https://openroad-landing.onrender.com/",
+    },
+    {
+      title: "Signal Pulse MCP",
+      description: "Use free AI models to ask questions about your signal data",
+      href: "https://github.com/redmond2742/Signal-Pulse-MCP",
     },
   ],
 };

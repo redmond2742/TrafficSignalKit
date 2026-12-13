@@ -37,6 +37,7 @@ import StuckDetectors from '../views/StuckDetectors'
 import SignalOffsetCalculator from '../views/SignalOffsetCalculator'
 import YellowRedRunning from '../views/YellowRedRunning'
 import PedestrianInvestigator from '../views/PedestrianInvestigator'
+import PedestrianCrossingTime from '../views/PedestrianCrossingTime'
 import Dashboard from '../views/Dashboard'
 import TSPDashboard from '../views/TSPDashboard'
 import VideoFrameExtractor from '../views/VideoFrameExtractor'
@@ -237,6 +238,11 @@ const routes = [
         path: '/pedestrian-investigator',
         name: 'pedestrianInvestigator',
         component: PedestrianInvestigator,
+    },
+    {
+        path: '/pedestrian-crossing-time',
+        name: 'pedestrianCrossingTime',
+        component: PedestrianCrossingTime,
     },
     {
         path: '/ped-conflict-correlator',

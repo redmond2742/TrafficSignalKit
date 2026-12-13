@@ -251,6 +251,12 @@ export const routeMeta = {
       "Analyze pedestrian walk, clearance, and don't-walk intervals from high-resolution controller logs.",
     path: "/pedestrian-investigator",
   },
+  pedestrianCrossingTime: {
+    title: "Pedestrian Crossing Time Calculator | MUTCD WALK & FDW",
+    description:
+      "Time WALK and flashing DON'T WALK to the MUTCD, see if a crossing runs into the yellow or red, where an LPI lands, and how long an RRFB flashes.",
+    path: "/pedestrian-crossing-time",
+  },
   pedConflictCorrelator: {
     title: "Pedestrian Conflict Correlator | Ped Phase Overlap",
     description:

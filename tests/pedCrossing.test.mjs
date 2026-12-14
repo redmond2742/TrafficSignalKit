@@ -22,6 +22,13 @@ import {
   settingsKey,
 } from '../src/utils/pedCrossingCompare.js';
 import {
+  DEFAULTS,
+  SAVED_FIELDS,
+  cleanScenarios,
+  cleanSettings,
+  nextLetter,
+} from '../src/utils/pedCrossingSettings.js';
+import {
   SCENE,
   packMarks,
   sceneGeometry,
@@ -397,16 +404,14 @@ const SETTINGS = {
   speed: 3.5,
   extendedPress: false,
   extendedSpeed: 3.5,
-  walkBase: 7,
+  walkTime: null,
+  fdwTime: null,
   yellow: 4,
   redClearance: 1,
   clearanceMode: 'fdw',
   lpiOn: false,
   lpi: 3,
   startUp: 3,
-  checkExisting: false,
-  existingWalk: 7,
-  existingFdw: 16,
 };
 const solve = (changes = {}) => solveCrossing({ ...SETTINGS, ...changes });
 
@@ -435,15 +440,17 @@ test('solveCrossing: a length alone gives WALK and flashing DON\'T WALK', () => 
   assert.deepEqual(solve({ distance: '' }).current.errors, ['Enter the crosswalk length.']);
 });
 
-test('solveCrossing: lanes, the far side, the field timing and an RRFB', () => {
+test('solveCrossing: lanes, the far side, set times and an RRFB', () => {
   const lanes = [{ type: 'travel', width: 12 }, { type: 'travel', width: 12 }, { type: 'parking', width: 8 }];
   assert.equal(solve({ useLanes: true, lanes }).crossing.timedDistance, 32);
   assert.equal(solve({ useLanes: true, lanes, toFarCurb: false }).crossing.timedDistance, 24);
   // toFarCurb only applies to a lane layout
   assert.equal(solve({ lanes, toFarCurb: false }).crossing.timedDistance, 72);
-  const field = solve({ checkExisting: true, existingWalk: 5, existingFdw: 18 });
+  const field = solve({ walkTime: 5, fdwTime: 18 });
   assert.equal(field.timing.walk, 5);
   assert.equal(field.timing.fdw, 18);
+  assert.deepEqual(field.timing.set, { walk: true, fdw: true });
+  assert.deepEqual(solve().timing.set, { walk: false, fdw: false });
   const lpi = solve({ lpiOn: true, lpi: 3 });
   assert.equal(lpi.timing.lpi, 3);
   assert.equal(lpi.timing.walk, 10);
@@ -478,7 +485,7 @@ test('scenarios: many at once, each against the base', () => {
     column(),
     column({ clearanceMode: 'yellow' }),
     column({ clearanceMode: 'yellow-red' }),
-    column({ walkBase: 4, speed: 3 }),
+    column({ walkTime: 4, speed: 3 }),
   ];
   const c = compareScenarios(cols, 1);
   const by = rowsById(c);
@@ -514,7 +521,7 @@ test('scenarios: an RRFB compares start-up, walking across and flash time', () =
 
 test('scenarios: what each one fails, and fails that the base does not', () => {
   // A field FDW of 10 s plus a 5 s buffer falls short of 20.6 s
-  const short = column({ checkExisting: true, existingWalk: 7, existingFdw: 10 });
+  const short = column({ walkTime: 7, fdwTime: 10 });
   const c = compareScenarios([column(), short]);
   assert.deepEqual(c.issues[0], { fail: 0, warn: 0, added: [] });
   assert.ok(c.issues[1].fail >= 1);
@@ -531,9 +538,13 @@ test('scenarios: what each one fails, and fails that the base does not', () => {
 });
 
 test('scenarios: the settings that differ, one value per column', () => {
-  const rows = differingSettings([column(), column({ clearanceMode: 'yellow' }), column({ yellow: 4.5, lpiOn: true })]);
+  const rows = differingSettings([
+    column(),
+    column({ clearanceMode: 'yellow' }),
+    column({ yellow: 4.5, lpiOn: true, walkTime: 12, fdwTime: 18 }),
+  ]);
+  // the times have rows of their own, so they are not repeated here
   assert.deepEqual(rows, [
-    { id: 'yellow', label: 'Yellow', values: ['4 s', '4 s', '4.5 s'] },
     { id: 'mode', label: 'Clearance may run', values: ['FDW only', '+ yellow', 'FDW only'] },
     { id: 'lpi', label: 'LPI', values: ['off', 'off', '3 s'] },
   ]);
@@ -550,6 +561,9 @@ test('settingsKey: equal exactly when the settings that apply are', () => {
   assert.equal(key({}), key({ startUp: 9 }));
   assert.notEqual(key({}), key({ yellow: 4.5 }));
   assert.notEqual(key({}), key({ kind: 'rrfb' }));
+  // a WALK set to what would be worked out is still set: change the crossing and it stays put
+  assert.notEqual(key({}), key({ walkTime: 7 }));
+  assert.notEqual(key({ fdwTime: 21 }), key({ fdwTime: 20 }));
   // two lane layouts of the same length are different scenarios
   const lanes = presetLanes('five-lane');
   const swapped = [...lanes].reverse().map((l, i) => (i === 1 ? { type: 'turn', width: 12 } : l));
@@ -566,6 +580,11 @@ test('settingChanges: names what changed, in words', () => {
     { label: 'LPI', before: 'off', after: '3 s' },
   ]);
   assert.deepEqual(settingChanges(a, a, solveCrossing(a), solveCrossing(a)), []);
+  const setTimes = { ...SETTINGS, walkTime: 5, fdwTime: 18 };
+  assert.deepEqual(settingChanges(a, setTimes, solveCrossing(a), solveCrossing(setTimes)), [
+    { label: 'WALK', before: 'worked out', after: '5 s' },
+    { label: "Flashing DON'T WALK", before: 'worked out', after: '18 s' },
+  ]);
   // a lane layout of the same length
   const lanes = { ...SETTINGS, useLanes: true };
   const swapped = { ...lanes, lanes: [...lanes.lanes].reverse().map((l, i) => (i === 1 ? { type: 'turn', width: 12 } : l)) };
@@ -582,6 +601,11 @@ test('settingChanges: names what changed, in words', () => {
   const r2 = { ...r, startUp: 4, yellow: 5 };
   assert.deepEqual(settingChanges(r, r2, solveCrossing(r), solveCrossing(r2)), [
     { label: 'Start-up', before: '3 s', after: '4 s' },
+  ]);
+  // from an RRFB to a signal, the kind stands for the signal's own settings
+  const sig = { ...r2, kind: 'signal', walkTime: 5 };
+  assert.deepEqual(settingChanges(r2, sig, solveCrossing(r2), solveCrossing(sig)), [
+    { label: 'Controlled by', before: 'RRFB', after: 'Pedestrian signal' },
   ]);
 });
 
@@ -608,4 +632,86 @@ test('scenarioRows: one split bar per scenario', () => {
   );
   assert.deepEqual(r.map((row) => row.spans[0].t1), [26, 24]);
   assert.equal(barEnd(solve({ kind: 'rrfb' }).rrfb, 'rrfb'), 24);
+});
+
+test('set times: each of WALK and flashing DON\'T WALK is set or worked out on its own', () => {
+  // FDW set short of the worked-out 21 s: the worked-out WALK takes up the
+  // 3 ft/s check's shortfall, 78 ft / 3 = 26 s - 16 = 10 s (¶14)
+  const fdwOnly = solve({ fdwTime: 16 });
+  assert.equal(fdwOnly.timing.fdw, 16);
+  assert.equal(fdwOnly.timing.walk, 10);
+  assert.equal(fdwOnly.timing.calculated.fdw, 21, 'the worked-out figure is still there');
+  assert.deepEqual(fdwOnly.timing.set, { walk: false, fdw: true });
+  // WALK set short: used as set, and the checks say what it misses
+  const walkOnly = solve({ walkTime: 4 });
+  assert.equal(walkOnly.timing.walk, 4);
+  assert.equal(walkOnly.timing.fdw, 21);
+  assert.equal(walkOnly.timing.times.release, 30);
+  assert.equal(walkOnly.timing.calculated.walk, 7);
+  assert.equal(check(walkOnly.timing, 'walk').status, 'warn');
+  assert.equal(check(walkOnly.timing, 'total').status, 'warn', '4 + 21 < 26 s at 3 ft/s');
+  // set times show in the math, with what they would be worked out to
+  assert.match(walkOnly.timing.steps.find((st) => st.label === 'WALK').text, /^set: 4\.0 s \(worked out: .* → 7 s\)$/);
+  // a cleared field is a missing input, not zero
+  assert.deepEqual(solve({ walkTime: '' }).current.errors, ['Enter the WALK time.']);
+  assert.deepEqual(solve({ fdwTime: '' }).current.errors, ["Enter the flashing DON'T WALK time."]);
+  // a set WALK includes the LPI, so it has to be longer
+  assert.equal(solve({ walkTime: 3, lpiOn: true, lpi: 3 }).current.ok, false);
+});
+
+test('scenarios: the comparison marks the times that were set', () => {
+  const c = compareScenarios([column(), column({ walkTime: 5 }), column({ walkTime: 7, fdwTime: 16 })]);
+  const by = rowsById(c);
+  assert.deepEqual(by.walk.values, [7, 5, 7]);
+  assert.deepEqual(by.walk.set, [false, true, true]);
+  assert.deepEqual(by.fdw.values, [21, 21, 16]);
+  assert.deepEqual(by.fdw.set, [false, false, true]);
+  assert.deepEqual(by.split.values, [33, 31, 28]);
+  assert.equal(by.yellow.set, undefined);
+});
+
+test('settings: cleaned up, and older saved settings keep their numbers', () => {
+  assert.deepEqual(cleanSettings(null), { ...Object.fromEntries(SAVED_FIELDS.map((k) => [k, DEFAULTS[k]])), lanes: presetLanes('five-lane') });
+  const clean = cleanSettings({ walkTime: '12', fdwTime: '', yellow: 'x', kind: 'rrfb', clearanceMode: 'nope' });
+  assert.equal(clean.walkTime, 12);
+  assert.equal(clean.fdwTime, null, 'a cleared field comes back worked out');
+  assert.equal(clean.yellow, 4);
+  assert.equal(clean.kind, 'rrfb');
+  assert.equal(clean.clearanceMode, 'fdw');
+  assert.equal(cleanSettings({ walkTime: true }).walkTime, null);
+
+  // a field timing that was being checked becomes those times, set
+  const { walkTime, fdwTime, ...before } = SETTINGS;
+  const field = cleanSettings({ ...before, checkExisting: true, existingWalk: 10, existingFdw: 18 });
+  assert.equal(field.walkTime, 10);
+  assert.equal(field.fdwTime, 18);
+  // a WALK worked out from the 4 s option (topped up to 5 s by the 3 ft/s check) stays 5 s
+  const older = { ...before, walkBase: 4 };
+  const was = solveCrossing(older).timing;
+  assert.equal(was.walk, 5);
+  const now = cleanSettings(older);
+  assert.equal(now.walkTime, 5);
+  assert.equal(now.fdwTime, null);
+  assert.equal(solveCrossing(now).timing.times.release, was.times.release);
+  // the usual 7 s needs nothing set
+  const seven = { ...older, walkBase: 7 };
+  assert.equal(cleanSettings(seven).walkTime, null);
+  // settings saved since are left as they are
+  assert.equal(cleanSettings({ ...SETTINGS, checkExisting: true, existingWalk: 10 }).walkTime, null);
+});
+
+test('scenarios: saved ones made sane, and the next letter', () => {
+  const list = cleanScenarios([
+    { letter: 'A', name: 'Existing', settings: { walkTime: 7, fdwTime: 16 } },
+    { letter: 'A', name: 'again' },
+    { letter: 'b' },
+    null,
+    { letter: 'C', name: 5, settings: {} },
+  ]);
+  assert.deepEqual(list.map((sc) => [sc.letter, sc.name]), [['A', 'Existing'], ['C', '']]);
+  assert.equal(list[0].settings.fdwTime, 16);
+  assert.deepEqual(cleanScenarios('x'), []);
+  assert.equal(nextLetter([]), 'A');
+  assert.equal(nextLetter(list), 'D');
+  assert.equal(nextLetter([{ letter: 'Z' }, { letter: 'A' }]), 'B');
 });

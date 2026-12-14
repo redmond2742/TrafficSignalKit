@@ -230,7 +230,8 @@ export function landing(arrive, times) {
  *   distance        ft, what the clearance time is worked over
  *   speed           ft/s, the design walking speed
  *   pushbutton      ft behind the curb the pushbutton stands (6 if none)
- *   walkBase        s of WALK with traffic moving: 7, or down to 4
+ *   walkBase        s of WALK with traffic moving a worked-out WALK starts
+ *                   from: the MUTCD's 7 (or the 4 s option)
  *   yellow          s, the parallel phase's yellow change interval
  *   redClearance    s, its red clearance
  *   clearanceMode   "fdw" | "yellow" | "yellow-red", see CLEARANCE_MODES
@@ -238,7 +239,8 @@ export function landing(arrive, times) {
  *   firstTrafficEdge ft to the far edge of the first lane of traffic
  *   extendedPress   an extended pushbutton press is installed
  *   extendedSpeed   ft/s, the speed an extended press is timed for
- *   override        { walk, fdw } to check a timing instead of working one out
+ *   override        { walk, fdw }: either or both set, to use instead of
+ *                   working them out (null or absent: worked out)
  *
  * The parallel phase is taken to go yellow the moment flashing DON'T WALK
  * ends: the worst case, and what a phase that gaps out does.
@@ -253,6 +255,9 @@ export function pedSignalTiming(input = {}) {
   const lpi = input.lpi ? num(input.lpi) : 0;
   const mode = CLEARANCE_MODES.some((m) => m.id === input.clearanceMode) ? input.clearanceMode : "fdw";
   const override = input.override || null;
+  const given = (x) => x !== null && x !== undefined;
+  const walkSet = !!override && given(override.walk);
+  const fdwSet = !!override && given(override.fdw);
 
   const errors = [];
   if (!(D > 0)) errors.push("Enter the crosswalk length.");
@@ -265,12 +270,10 @@ export function pedSignalTiming(input = {}) {
   if (input.extendedPress && !(num(input.extendedSpeed) > 0)) {
     errors.push("Enter the walking speed an extended press is timed for.");
   }
-  if (override) {
-    if (!(num(override.walk) > 0)) errors.push("Enter the WALK time to check.");
-    if (!(num(override.fdw) > 0)) errors.push("Enter the flashing DON'T WALK time to check.");
-    if (num(override.walk) > 0 && lpi > 0 && !(num(override.walk) > lpi)) {
-      errors.push("The WALK time includes the LPI, so it has to be longer than the LPI.");
-    }
+  if (walkSet && !(num(override.walk) > 0)) errors.push("Enter the WALK time.");
+  if (fdwSet && !(num(override.fdw) > 0)) errors.push("Enter the flashing DON'T WALK time.");
+  if (walkSet && num(override.walk) > 0 && lpi > 0 && !(num(override.walk) > lpi)) {
+    errors.push("The WALK time includes the LPI, so it has to be longer than the LPI.");
   }
   if (errors.length) return { ok: false, errors };
 
@@ -281,15 +284,15 @@ export function pedSignalTiming(input = {}) {
   // Worked out: flashing DON'T WALK covers what the yellow and red don't...
   const fdwExact = Math.max(pct - counted, 0);
   const fdwCalc = Math.max(1, ceilSeconds(fdwExact));
+  const fdw = fdwSet ? num(override.fdw) : fdwCalc;
   // ...and WALK is the LPI plus 7 (or the shorter WALK), plus whatever the
-  // 3 ft/s pedestrian from the pushbutton still needs (¶14).
+  // 3 ft/s pedestrian from the pushbutton still needs after the flashing
+  // DON'T WALK there is, worked out or set (¶14).
   const totalNeeded = (D + setback) / MUTCD.totalSpeed;
   const walkFloor = lpi + walkBase;
-  const walkExtra = Math.max(0, totalNeeded - (walkFloor + fdwCalc + counted));
+  const walkExtra = Math.max(0, totalNeeded - (walkFloor + fdw + counted));
   const walkCalc = ceilSeconds(walkFloor + walkExtra);
-
-  const walk = override ? num(override.walk) : walkCalc;
-  const fdw = override ? num(override.fdw) : fdwCalc;
+  const walk = walkSet ? num(override.walk) : walkCalc;
 
   const times = {
     greenStart: lpi,
@@ -482,15 +485,19 @@ export function pedSignalTiming(input = {}) {
     },
     {
       label: "Flashing DON'T WALK",
-      text: `${f2(pct)} − ${f1(counted)} = ${f2(fdwExact)} → ${fdwCalc} s, rounded up`,
+      text: fdwSet
+        ? `set: ${f1(fdw)} s (worked out: ${f2(pct)} − ${f1(counted)} = ${f2(fdwExact)} → ${fdwCalc} s)`
+        : `${f2(pct)} − ${f1(counted)} = ${f2(fdwExact)} → ${fdwCalc} s, rounded up`,
     },
     { label: "3 ft/s check", text: `(${ft(D)} + ${ft(setback)}) ÷ 3 ft/s = ${f2(totalNeeded)} s` },
     {
       label: "WALK",
       text:
+        (walkSet ? `set: ${f1(walk)} s (worked out: ` : "") +
         `${lpi ? `${f1(lpi)} s LPI + ` : ""}${f1(walkBase)} s` +
         (walkExtra > EPS ? ` + ${f2(walkExtra)} s for the 3 ft/s check` : "") +
-        ` → ${walkCalc} s`,
+        ` → ${walkCalc} s` +
+        (walkSet ? ")" : ""),
     },
   ];
 
@@ -510,7 +517,9 @@ export function pedSignalTiming(input = {}) {
     calculated: { walk: walkCalc, walkExtra, fdw: fdwCalc, fdwExact },
     walk,
     fdw,
-    overridden: !!override,
+    // which were set rather than worked out
+    set: { walk: walkSet, fdw: fdwSet },
+    overridden: walkSet || fdwSet,
     times,
     late,
     slow,
@@ -597,14 +606,16 @@ export function simpleLanes(distance) {
  * Everything worked out from one set of the calculator's settings:
  *
  *   { kind: "signal" | "rrfb", distance, useLanes, lanes, toFarCurb,
- *     pushbutton, speed, extendedPress, extendedSpeed, walkBase, yellow,
- *     redClearance, clearanceMode, lpiOn, lpi, startUp, checkExisting,
- *     existingWalk, existingFdw }
+ *     pushbutton, speed, extendedPress, extendedSpeed, walkTime, fdwTime,
+ *     yellow, redClearance, clearanceMode, lpiOn, lpi, startUp }
  *
  * The crossing is `distance` long unless `useLanes`, when it is built from
- * `lanes`. Both the signal timing and the RRFB flash time are worked out;
- * `current` is the one `kind` picks. Locked settings go through here too,
- * so a comparison runs the very same math as the live numbers.
+ * `lanes`. `walkTime` and `fdwTime` are WALK and flashing DON'T WALK as
+ * set, or null to work them out; a worked-out WALK starts from 7 s
+ * (`walkBase`, if given, for settings saved before WALK could be set).
+ * Both the signal timing and the RRFB flash time are worked out;
+ * `current` is the one `kind` picks. Scenarios go through here too, so a
+ * comparison runs the very same math as the live numbers.
  */
 export function solveCrossing(settings = {}) {
   const st = settings || {};
@@ -617,7 +628,7 @@ export function solveCrossing(settings = {}) {
     distance: crossing.timedDistance,
     speed: st.speed,
     pushbutton: st.pushbutton,
-    walkBase: st.walkBase,
+    walkBase: st.walkBase === undefined ? MUTCD.walk : st.walkBase,
     yellow: st.yellow,
     redClearance: st.redClearance,
     clearanceMode: st.clearanceMode,
@@ -625,7 +636,7 @@ export function solveCrossing(settings = {}) {
     firstTrafficEdge: crossing.firstTrafficEdge,
     extendedPress: !!st.extendedPress,
     extendedSpeed: st.extendedSpeed,
-    override: st.checkExisting ? { walk: st.existingWalk, fdw: st.existingFdw } : null,
+    override: { walk: st.walkTime, fdw: st.fdwTime },
   });
   const rrfb = rrfbTiming({ distance: crossing.timedDistance, speed: st.speed, startUp: st.startUp });
   return { kind, crossing, timing, rrfb, current: kind === "rrfb" ? rrfb : timing };

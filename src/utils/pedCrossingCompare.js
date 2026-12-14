@@ -43,11 +43,15 @@ const deltaFrom = (base) => (value) => {
   return Math.abs(d) < 0.05 ? 0 : d;
 };
 
-/* The figures compared, for a signal and for an RRFB: [id, label, get, extra]. */
+/*
+ * The figures compared, for a signal and for an RRFB: [id, label, get,
+ * extra]. An extra `isSet` marks, per column, a time that was set rather
+ * than worked out.
+ */
 const TIME_ROWS = {
   signal: [
-    ["walk", "WALK", (tm) => tm.walk],
-    ["fdw", "Flashing DON'T WALK", (tm) => tm.fdw],
+    ["walk", "WALK", (tm) => tm.walk, { isSet: (tm) => !!(tm.set && tm.set.walk) }],
+    ["fdw", "Flashing DON'T WALK", (tm) => tm.fdw, { isSet: (tm) => !!(tm.set && tm.set.fdw) }],
     ["yellow", "Yellow", (tm) => tm.yellow],
     ["red", "Red clearance", (tm) => tm.redClearance],
     ["split", "Pedestrian split", (tm) => tm.times.release, { total: true }],
@@ -105,7 +109,8 @@ export function checkChanges(beforeChecks = [], afterChecks = []) {
  * traffic's green (for an RRFB, start-up + walking across rounds up to the
  * flash time); `total` is that last row. `more` are figures that follow
  * from them. Each row has `values` and `deltas` (from the base), one per
- * column. `landing` is where each column's late starter gets across;
+ * column; WALK and flashing DON'T WALK also have `set`, true where that
+ * column's time was set rather than worked out. `landing` is where each column's late starter gets across;
  * `issues` what each fails and misses, and what it fails that the base
  * does not.
  */
@@ -116,8 +121,11 @@ export function compareScenarios(columns, baseIndex = 0) {
   const pick = (col) => (kind === "rrfb" ? col.solved.rrfb : col.solved.timing);
   const timings = columns.map(pick);
   const build = ([id, label, get, extra = {}]) => {
+    const { isSet, ...rest } = extra;
     const values = timings.map(get);
-    return { id, label, unit: "s", ...extra, values, deltas: values.map(deltaFrom(values[base])) };
+    const row = { id, label, unit: "s", ...rest, values, deltas: values.map(deltaFrom(values[base])) };
+    if (isSet) row.set = timings.map(isSet);
+    return row;
   };
   const rows = TIME_ROWS[kind].map(build);
   return {
@@ -137,6 +145,10 @@ export function compareScenarios(columns, baseIndex = 0) {
 const modeName = (id) => (CLEARANCE_MODES.find((m) => m.id === id) || CLEARANCE_MODES[0]).short;
 const kindName = (kind) => (kind === "rrfb" ? "RRFB" : "Pedestrian signal");
 const onOff = (on, text) => (on ? text : "off");
+const timeSet = (x) => (x === null || x === undefined ? "worked out" : show(x, " s"));
+
+/** Settings the comparison already shows as rows of times. */
+const SHOWN_AS_TIMES = new Set(["walkTime", "fdwTime", "yellow", "red"]);
 
 /**
  * The settings that make a scenario, in words, in a fixed order:
@@ -172,16 +184,12 @@ export function settingValues(settings, solved) {
   }
   add("extended", "Extended press", onOff(st.extendedPress, `at ${show(st.extendedSpeed, " ft/s")}`));
   add("pushbutton", "Pushbutton behind the curb", show(st.pushbutton, " ft"));
-  add("walkBase", "WALK with traffic", show(st.walkBase, " s"));
+  add("walkTime", "WALK", timeSet(st.walkTime));
+  add("fdwTime", "Flashing DON'T WALK", timeSet(st.fdwTime));
   add("yellow", "Yellow", show(st.yellow, " s"));
   add("red", "Red clearance", show(st.redClearance, " s"));
   add("mode", "Clearance may run", modeName(st.clearanceMode));
   add("lpi", "LPI", onOff(st.lpiOn, show(st.lpi, " s")));
-  add(
-    "field",
-    "Field timing",
-    onOff(st.checkExisting, `WALK ${show(st.existingWalk, " s")}, FDW ${show(st.existingFdw, " s")}`),
-  );
   return out;
 }
 
@@ -189,13 +197,17 @@ export function settingValues(settings, solved) {
 export const settingsKey = (settings, solved) =>
   settingValues(settings, solved).map((v) => v.key).join("|");
 
-/** The settings that differ from one scenario to the next: [{ label, before, after }]. */
+/**
+ * The settings that differ from one scenario to the next: [{ label, before,
+ * after }]. Between a signal and an RRFB, the change of kind stands for
+ * the settings only one of them has.
+ */
 export function settingChanges(beforeSettings, afterSettings, beforeSolved, afterSolved) {
   const before = new Map(settingValues(beforeSettings, beforeSolved).map((v) => [v.id, v]));
   const out = [];
   for (const v of settingValues(afterSettings, afterSolved)) {
     const was = before.get(v.id);
-    if (!was || was.key !== v.key) out.push({ label: v.label, before: was ? was.value : "—", after: v.value });
+    if (was && was.key !== v.key) out.push({ label: v.label, before: was.value, after: v.value });
   }
   return out;
 }
@@ -203,10 +215,12 @@ export function settingChanges(beforeSettings, afterSettings, beforeSolved, afte
 /**
  * The settings that are not the same in every column ([{ settings,
  * solved }]), each with its value per column: [{ id, label, values }].
+ * The times (WALK, flashing DON'T WALK, the yellow and red) are left out:
+ * the comparison has a row for each.
  */
 export function differingSettings(columns) {
   if (!columns || columns.length < 2) return [];
-  const lists = columns.map((col) => settingValues(col.settings, col.solved));
+  const lists = columns.map((col) => settingValues(col.settings, col.solved).filter((v) => !SHOWN_AS_TIMES.has(v.id)));
   return lists[0]
     .map((first, i) => ({ first, cells: lists.map((list) => list[i]) }))
     .filter(({ first, cells }) => cells.some((c) => !c || c.id !== first.id || c.key !== first.key))

@@ -16,17 +16,24 @@
               and when conflicting traffic is released.
             </p>
             <p class="mt-2">
-              The <i>Advanced settings</i> hold the rest: other walking speeds and
-              the extended pushbutton press, WALK and the yellow and red, whether the
-              clearance time may run into them, a leading pedestrian interval, the
-              crosswalk lane by lane, and a timing already in the field to check.
+              <b>Signal times</b> holds WALK, flashing DON'T WALK, the yellow and the
+              red clearance. WALK and flashing DON'T WALK are worked out until you
+              set your own, such as the times running in the field, and every
+              rule is checked against the times shown.
             </p>
             <p class="mt-2">
-              To weigh options, <b>set</b> each as a scenario: A, B, C and on. Their
-              times line up side by side, each against the one you make the base,
-              with the settings that differ between them. Counting a 4&nbsp;s yellow
-              toward the clearance, for one, takes 4&nbsp;s off flashing DON'T WALK
-              and off the pedestrian split.
+              The <i>Advanced settings</i> hold the rest: other walking speeds and
+              the extended pushbutton press, whether the clearance time may run into
+              the yellow and red, a leading pedestrian interval, and the crosswalk
+              lane by lane.
+            </p>
+            <p class="mt-2">
+              To weigh options, <b>save</b> what the side panel shows as a scenario:
+              A, B, C and on. Load one to change it, then save it again or save it
+              as a new scenario. Their times line up side by side, each against
+              the one you make the base. Counting a 4&nbsp;s yellow toward the
+              clearance, for one, takes 4&nbsp;s off flashing DON'T WALK and off
+              the pedestrian split.
             </p>
           </v-expansion-panel-text>
         </v-expansion-panel>
@@ -149,7 +156,7 @@
             :max="150"
             :step="1"
             unit="ft"
-            :hint="`Timed at ${fmtSpeed(speedValue)}. The walking speed, the yellow and red, an LPI and the lanes are in the advanced settings.`"
+            :hint="`Timed at ${fmtSpeed(speedValue)}. The walking speed, an LPI and the lanes are in the advanced settings.`"
           />
           <div v-else class="lane-distance mt-4">
             <div>
@@ -161,6 +168,63 @@
               <v-btn size="x-small" variant="text" color="primary" class="px-1" @click="setUseLanes(false)">Enter a length instead</v-btn>
             </p>
           </div>
+        </v-card>
+
+        <!-- The times a scenario saves: WALK and FDW worked out until set -->
+        <v-card v-if="isSignal" class="setup-card times-card" variant="outlined">
+          <div class="setup-card__head times-head">
+            <h2 class="setup-card__title">Signal times</h2>
+            <span v-if="timing.ok" class="times-split">Split <b>{{ fmtNum(timing.times.release) }} s</b></span>
+          </div>
+          <p class="setup-card__hint">
+            WALK and flashing DON'T WALK are worked out to the MUTCD until you set
+            your own, such as what is running in the field. Scenarios save the
+            times shown here.
+          </p>
+          <div v-for="f in timeFields" :key="f.id" class="time-field" :class="{ 'time-field--set': f.set }">
+            <SliderField
+              :model-value="f.value"
+              :label="f.label"
+              :min="1"
+              :max="f.max"
+              :step="1"
+              unit="s"
+              @update:model-value="setTime(f.key, $event)"
+            />
+            <p class="time-field__note">
+              <span class="time-field__tag">{{ f.set ? "Set" : "Worked out" }}</span>
+              <template v-if="f.set && f.worked !== null">
+                Worked out, it would be {{ f.worked }}&nbsp;s.
+                <v-btn size="x-small" variant="text" color="primary" class="px-1" @click="setTime(f.key, null)">Use {{ f.worked }} s</v-btn>
+              </template>
+              <template v-else-if="f.set">
+                <v-btn size="x-small" variant="text" color="primary" class="px-1" @click="setTime(f.key, null)">Work it out</v-btn>
+              </template>
+              <template v-else>{{ f.note }}</template>
+            </p>
+          </div>
+          <SliderField
+            v-model="yellow"
+            class="mt-3"
+            label="Yellow change interval (parallel phase)"
+            :min="3"
+            :max="6"
+            :step="0.1"
+            unit="s"
+          />
+          <SliderField
+            v-model="redClearance"
+            class="mt-2"
+            label="Red clearance"
+            :min="0"
+            :max="6"
+            :step="0.1"
+            unit="s"
+          />
+          <p class="setup-card__hint mt-2">
+            WALK + flashing DON'T WALK + yellow + red is the pedestrian split, from
+            the start of WALK to conflicting traffic's green. WALK includes any LPI.
+          </p>
         </v-card>
       </div>
 
@@ -258,9 +322,10 @@
             <h2 class="setup-card__title">Scenarios</h2>
           </div>
           <p v-if="!scenarios.length" class="setup-card__hint">
-            Set these settings as scenario A. Change anything (count the yellow,
-            shorten the WALK, slow the walker) and set that as B, and so on. Their
-            times line up side by side, each against a base.
+            Save what the side panel shows, its signal times and every setting, as
+            scenario A. Change anything (count the yellow, shorten the WALK, slow
+            the walker) and save that as B, and so on. Their times line up side by
+            side, each against a base.
           </p>
 
           <ul v-if="scenarios.length" class="scenario-list">
@@ -268,7 +333,7 @@
               v-for="sc in scenarios"
               :key="sc.letter"
               class="scenario"
-              :class="{ 'scenario--current': sc.letter === currentLetter, 'scenario--other': scenarioInfo[sc.letter].otherKind }"
+              :class="{ 'scenario--current': sc.letter === activeLetter, 'scenario--other': scenarioInfo[sc.letter].otherKind && sc.letter !== activeLetter }"
             >
               <span
                 class="scenario__letter"
@@ -284,7 +349,10 @@
                   :placeholder="`Scenario ${sc.letter}: name it`"
                   :aria-label="`Name for scenario ${sc.letter}`"
                 />
-                <div class="scenario__desc">{{ scenarioInfo[sc.letter].desc }}</div>
+                <div class="scenario__desc">
+                  <span v-if="sc.letter === activeLetter" class="scenario__state" :class="{ 'scenario__state--dirty': dirty }">{{ dirty ? "Unsaved changes" : "In the side panel" }}</span>
+                  {{ scenarioInfo[sc.letter].desc }}
+                </div>
               </div>
               <div class="scenario__actions">
                 <v-chip
@@ -298,9 +366,10 @@
                 <v-btn
                   size="x-small"
                   variant="text"
-                  :disabled="sc.letter === currentLetter"
-                  @click="loadScenario(sc.letter)"
-                >{{ sc.letter === currentLetter ? "Showing" : "Load" }}</v-btn>
+                  :disabled="sc.letter === activeLetter && !dirty"
+                  :aria-label="sc.letter === activeLetter ? `Reload scenario ${sc.letter} as saved` : `Load scenario ${sc.letter} into the side panel`"
+                  @click="sc.letter === activeLetter ? discardChanges() : loadScenario(sc.letter)"
+                >{{ sc.letter !== activeLetter ? "Load" : dirty ? "Reload" : "Loaded" }}</v-btn>
                 <v-btn
                   icon="mdi-close"
                   size="x-small"
@@ -312,13 +381,32 @@
             </li>
           </ul>
 
-          <div class="scenario-set">
-            <v-btn color="primary" variant="tonal" size="small" :disabled="!canSet" @click="setScenario">
-              Set as scenario {{ nextLetter }}
-            </v-btn>
-            <v-btn v-if="canUpdate" size="small" variant="text" @click="updateScenario">Update {{ activeLetter }} to these</v-btn>
-            <span v-if="setHint" class="setup-card__hint">{{ setHint }}</span>
+          <div v-if="dropped" class="scenario-dropped" role="status">
+            <span>Unsaved changes to {{ dropped.letter }} were set aside to load {{ dropped.into }}.</span>
+            <v-btn size="x-small" variant="tonal" color="primary" @click="undoLoad">Bring them back</v-btn>
           </div>
+
+          <ul v-if="unsavedChanges.length" class="unsaved-list" :aria-label="`Unsaved changes to ${activeLetter}`">
+            <li v-for="change in unsavedChanges" :key="change.label">
+              <span class="unsaved-list__label">{{ change.label }}</span>
+              {{ change.before }} <span aria-hidden="true">→</span><span class="d-sr-only">to</span> <b>{{ change.after }}</b>
+            </li>
+          </ul>
+
+          <div class="scenario-set">
+            <v-btn v-if="activeScenario" color="primary" variant="flat" size="small" :disabled="!canSave" @click="saveScenario">
+              Save {{ activeLetter }}
+            </v-btn>
+            <v-btn
+              color="primary"
+              :variant="activeScenario ? 'tonal' : 'flat'"
+              size="small"
+              :disabled="!canSaveNew"
+              @click="saveAsNew"
+            >{{ scenarios.length ? `Save as new scenario ${nextLetter}` : "Save as scenario A" }}</v-btn>
+            <v-btn v-if="dirty" size="small" variant="text" @click="discardChanges">Discard changes</v-btn>
+          </div>
+          <p v-if="saveHint" class="setup-card__hint mt-1">{{ saveHint }}</p>
 
           <template v-if="comparison">
             <div class="scenario-scroll">
@@ -330,7 +418,7 @@
                       <span class="col-letter">{{ col.letter }}</span>
                       <span v-if="col.name" class="col-name">{{ col.name }}</span>
                       <span v-if="col.isBase" class="col-tag">base</span>
-                      <span v-else-if="col.isNow" class="col-tag">not set</span>
+                      <span v-else-if="col.isNow" class="col-tag">not saved</span>
                     </th>
                   </tr>
                 </thead>
@@ -338,7 +426,9 @@
                   <tr v-for="r in comparison.rows" :key="r.id" :class="{ 'compare-table__total': r.total }">
                     <th scope="row">{{ r.label }}</th>
                     <td v-for="(v, i) in r.values" :key="i" :class="{ 'is-base': i === comparison.base }">
-                      <span class="cell-value">{{ fmtValue(v, r.unit) }}</span>
+                      <span class="cell-value">
+                        <span v-if="r.set && r.set[i]" class="cell-set" title="Set, not worked out">set</span>{{ fmtValue(v, r.unit) }}
+                      </span>
                       <span v-if="r.deltas[i]" class="cell-delta">{{ fmtDelta(r.deltas[i], r.unit) }}</span>
                     </td>
                   </tr>
@@ -757,7 +847,7 @@
               <p class="setup-card__hint">
                 <template v-if="isSignal">
                   Split: WALK + flashing DON'T WALK + yellow + red, from the start of WALK to conflicting traffic's green.
-                  <template v-if="checkExisting">Worked out, not the field timing.</template>
+                  <template v-if="timing.ok && timing.overridden">Worked out, not the times you set.</template>
                 </template>
                 <template v-else>Flash time: start-up plus the crossing, rounded up.</template>
               </p>
@@ -792,44 +882,21 @@
           </v-expansion-panel>
 
           <template v-if="isSignal">
-            <v-expansion-panel value="intervals">
+            <v-expansion-panel value="clearance">
               <v-expansion-panel-title>
-                <span class="adv-title">WALK and the vehicle intervals</span>
-                <span class="adv-summary">{{ summaries.intervals }}</span>
+                <span class="adv-title">Clearance into the yellow and red</span>
+                <span class="adv-summary">{{ summaries.clearance }}</span>
               </v-expansion-panel-title>
               <v-expansion-panel-text>
-                <SliderField
-                  v-model="walkBase"
-                  label="WALK, with traffic moving"
-                  :min="4"
-                  :max="20"
-                  :step="1"
-                  unit="s"
-                  hint="At least 7 s (¶11); as short as 4 s where pedestrian volumes and characteristics allow (¶12). An LPI is added on top."
-                />
-                <SliderField
-                  v-model="yellow"
-                  class="mt-2"
-                  label="Yellow change interval (parallel phase)"
-                  :min="3"
-                  :max="6"
-                  :step="0.1"
-                  unit="s"
-                />
-                <SliderField
-                  v-model="redClearance"
-                  class="mt-2"
-                  label="Red clearance"
-                  :min="0"
-                  :max="6"
-                  :step="0.1"
-                  unit="s"
-                />
-                <p class="sub-title mt-3">The clearance time may run</p>
+                <p class="sub-title">The clearance time may run</p>
                 <v-btn-toggle v-model="clearanceMode" mandatory color="primary" variant="outlined" divided density="compact" class="mode-toggle">
                   <v-btn v-for="mode in clearanceModes" :key="mode.id" :value="mode.id" size="small">{{ mode.short }}</v-btn>
                 </v-btn-toggle>
                 <p class="setup-card__hint mt-2">{{ modeHint }}</p>
+                <p v-if="timing.ok && timing.set.fdw" class="setup-card__hint mt-1">
+                  Flashing DON'T WALK is set in the signal times, so this changes what
+                  it would be worked out to, not the time itself.
+                </p>
               </v-expansion-panel-text>
             </v-expansion-panel>
 
@@ -858,6 +925,10 @@
                     unit="s"
                     hint="At least 3 s, and enough to cross at least one lane of traffic before turning traffic moves (¶22). Consider banning turns across the crosswalk during it (¶23), and accessible pedestrian signals (¶20)."
                   />
+                  <p v-if="timing.ok && timing.set.walk" class="setup-card__hint">
+                    WALK is set in the signal times, and includes the LPI, so it stays
+                    at {{ fmtNum(timing.walk) }}&nbsp;s. Worked out, it would be the LPI plus 7&nbsp;s or more.
+                  </p>
                   <p v-if="lpiAdvice" class="lpi-advice">
                     {{ lpiAdvice.text }}
                     <v-btn
@@ -976,52 +1047,6 @@
             </v-expansion-panel-text>
           </v-expansion-panel>
 
-          <v-expansion-panel v-if="isSignal" value="field">
-            <v-expansion-panel-title>
-              <span class="adv-title">Check a timing already in the field</span>
-              <span class="adv-summary">{{ summaries.field }}</span>
-            </v-expansion-panel-title>
-            <v-expansion-panel-text>
-              <v-switch
-                v-model="checkExisting"
-                color="primary"
-                density="compact"
-                hide-details
-                inset
-                label="Check my WALK and flashing DON'T WALK"
-              ></v-switch>
-              <div v-if="checkExisting" class="settings-row mt-3">
-                <v-text-field
-                  v-model.number="existingWalk"
-                  type="number"
-                  min="0"
-                  label="WALK"
-                  suffix="s"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  class="setting--narrow"
-                ></v-text-field>
-                <v-text-field
-                  v-model.number="existingFdw"
-                  type="number"
-                  min="0"
-                  label="Flashing DON'T WALK"
-                  suffix="s"
-                  density="compact"
-                  variant="outlined"
-                  hide-details
-                  class="setting--mid"
-                ></v-text-field>
-              </div>
-              <p class="setup-card__hint mt-2">
-                {{ checkExisting
-                  ? `WALK includes the LPI, if there is one. Worked out, this crossing wants ${calcSummary}. Set the field timing as a scenario, turn this off, and set the worked-out one, to compare the two.`
-                  : "Enter the controller's settings to check them instead of working them out." }}
-              </p>
-            </v-expansion-panel-text>
-          </v-expansion-panel>
-
           <v-expansion-panel v-if="!isSignal" value="startup">
             <v-expansion-panel-title>
               <span class="adv-title">RRFB start-up time</span>
@@ -1062,7 +1087,6 @@ import {
   laneType,
   positionAt,
   presetLanes,
-  simpleLanes,
   solveCrossing,
 } from "../utils/pedCrossing.js";
 import {
@@ -1070,8 +1094,19 @@ import {
   compareScenarios,
   differingSettings,
   num1,
+  settingChanges,
   settingsKey,
 } from "../utils/pedCrossingCompare.js";
+import {
+  DEFAULTS,
+  MAX_SCENARIOS,
+  SAVED_FIELDS,
+  cleanScenarios,
+  cleanSettings,
+  lanesForLength,
+  nextLetter as letterAfter,
+  numberOr,
+} from "../utils/pedCrossingSettings.js";
 import {
   SCENE,
   TIMELINE,
@@ -1090,94 +1125,6 @@ const LOOP_PAUSE = 1.5;
 let laneIds = 0;
 const withIds = (lanes) => lanes.map((lane) => ({ id: ++laneIds, type: lane.type, width: lane.width }));
 
-const DEFAULTS = {
-  kind: "signal",
-  // the simple calculator: just the crossing's length...
-  distance: 72,
-  // ...unless it is built lane by lane, in the advanced settings
-  useLanes: false,
-  preset: "five-lane",
-  toFarCurb: true,
-  pushbutton: 6,
-  speed: 3.5,
-  extendedPress: false,
-  extendedSpeed: 3.5,
-  walkBase: 7,
-  yellow: 4,
-  redClearance: 1,
-  clearanceMode: "fdw",
-  lpiOn: false,
-  lpi: 3,
-  startUp: 3,
-  checkExisting: false,
-  existingWalk: 7,
-  existingFdw: 16,
-};
-
-const SAVED_FIELDS = Object.keys(DEFAULTS).filter((key) => key !== "preset");
-
-const numberOr = (value, fallback) => {
-  const n = Number(value);
-  return value === "" || value === null || !Number.isFinite(n) ? fallback : n;
-};
-
-/**
- * A complete, sane set of settings from whatever was saved (or set as a scenario):
- * anything missing or unreadable falls back to its default. Lanes come
- * back without ids.
- */
-function cleanSettings(raw) {
-  const src = raw && typeof raw === "object" ? raw : {};
-  const out = {};
-  for (const key of SAVED_FIELDS) {
-    const fallback = DEFAULTS[key];
-    const value = src[key];
-    if (!(key in src)) out[key] = fallback;
-    else if (typeof fallback === "boolean") out[key] = !!value;
-    else if (typeof fallback === "number") out[key] = value === "" ? "" : numberOr(value, fallback);
-    else if (key === "kind") out[key] = value === "rrfb" ? "rrfb" : "signal";
-    else if (key === "clearanceMode") out[key] = CLEARANCE_MODES.some((m) => m.id === value) ? value : fallback;
-    else out[key] = fallback;
-  }
-  const lanes = Array.isArray(src.lanes)
-    ? src.lanes
-      .filter((lane) => lane && LANE_TYPES[lane.type])
-      .map((lane) => ({ type: lane.type, width: numberOr(lane.width, LANE_TYPES[lane.type].width) }))
-    : [];
-  out.lanes = lanes.length ? lanes : presetLanes(DEFAULTS.preset);
-  return out;
-}
-
-/** Most scenarios at once: enough to weigh options, few enough to read side by side. */
-const MAX_SCENARIOS = 8;
-const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-
-/** Saved scenarios, made sane: a letter each (no repeats), a name, full settings. */
-function cleanScenarios(raw) {
-  if (!Array.isArray(raw)) return [];
-  const seen = new Set();
-  const out = [];
-  for (const sc of raw) {
-    if (!sc || typeof sc.letter !== "string" || !/^[A-Z]$/.test(sc.letter) || seen.has(sc.letter)) continue;
-    seen.add(sc.letter);
-    out.push({
-      letter: sc.letter,
-      name: typeof sc.name === "string" ? sc.name.slice(0, 40) : "",
-      settings: cleanSettings(sc.settings),
-    });
-  }
-  return out.slice(0, MAX_SCENARIOS);
-}
-
-/** Whole lanes of the length given, about 12 ft wide, the last taking any remainder. */
-function lanesForLength(distance) {
-  const lanes = simpleLanes(distance);
-  if (!lanes.length) return presetLanes(DEFAULTS.preset);
-  const width = Math.round(lanes[0].width * 10) / 10;
-  const last = Math.round((Number(distance) - width * (lanes.length - 1)) * 10) / 10;
-  return lanes.map((lane, i) => ({ type: "travel", width: i === lanes.length - 1 ? last : width }));
-}
-
 export default {
   name: "PedestrianCrossingTime",
   components: { SliderField },
@@ -1190,8 +1137,10 @@ export default {
       scenarios: [],
       // the scenario the others are measured against
       baseLetter: null,
-      // the scenario last set or loaded, which "Update" saves over
+      // the scenario in the side panel: last saved or loaded, which "Save" saves over
       activeLetter: null,
+      // unsaved changes dropped by loading another scenario, to bring back
+      dropped: null,
       lanes: withIds(presetLanes(DEFAULTS.preset)),
       showMath: false,
       t: 0,
@@ -1293,12 +1242,11 @@ export default {
       const c = this.crossing;
       return {
         speed: `${val(this.speed, "ft/s")}${this.isSignal && this.extendedPress ? ", extended press" : ""}`,
-        intervals: `WALK ${val(this.walkBase, "s")} · yellow ${val(this.yellow, "s")} · red ${val(this.redClearance, "s")} · ${mode.short}`,
+        clearance: mode.label,
         lpi: this.lpiOn ? val(this.lpi, "s") : "Off",
         lanes: this.useLanes
           ? `${c.segments.length} ${c.segments.length === 1 ? "lane" : "lanes"}, ${this.fmtFt(c.curbToCurb)}`
           : "Off, a length only",
-        field: this.checkExisting ? `WALK ${val(this.existingWalk, "s")}, FDW ${val(this.existingFdw, "s")}` : "Off",
         startUp: val(this.startUp, "s"),
       };
     },
@@ -1307,7 +1255,7 @@ export default {
       const speeds = this.isSignal ? [2.8, 3, 3.5, 4] : [2.8, 3, 3.5];
       const notes = { 2.8: "California", 3: "slower", 3.5: "MUTCD", 4: "extended press" };
       return speeds.map((v) => {
-        const r = solveCrossing({ ...this.settings, speed: v, checkExisting: false });
+        const r = solveCrossing({ ...this.settings, speed: v, walkTime: null, fdwTime: null });
         const row = { speed: v, label: `${v.toFixed(1)} ft/s`, note: notes[v], current: this.isSpeed(v) };
         if (!r.current.ok) return { ...row, crossing: "—", walk: "—", fdw: "—", split: "—", flash: "—" };
         if (this.isSignal) {
@@ -1342,43 +1290,63 @@ export default {
       }
       return out;
     },
-    /** The scenario these settings are, if they are one. */
-    currentLetter() {
-      const match = this.scenarios.find((sc) => this.scenarioInfo[sc.letter].key === this.currentKey);
-      return match ? match.letter : null;
+    /** The scenario in the side panel, if one is loaded. */
+    activeScenario() {
+      return this.scenarios.find((sc) => sc.letter === this.activeLetter) || null;
+    },
+    /** The side panel holds changes not saved to its scenario yet. */
+    dirty() {
+      return !!this.activeScenario && this.scenarioInfo[this.activeLetter].key !== this.currentKey;
+    },
+    /** What those changes are: [{ label, before, after }]. */
+    unsavedChanges() {
+      if (!this.dirty) return [];
+      const sc = this.activeScenario;
+      return settingChanges(sc.settings, this.settings, this.scenarioInfo[sc.letter].solved, this.solved);
     },
     nextLetter() {
-      const used = new Set(this.scenarios.map((sc) => sc.letter));
-      const highest = Math.max(-1, ...this.scenarios.map((sc) => LETTERS.indexOf(sc.letter)));
-      if (highest + 1 < LETTERS.length) return LETTERS[highest + 1];
-      return [...LETTERS].find((l) => !used.has(l)) || "";
+      return letterAfter(this.scenarios);
     },
-    canSet() {
-      return this.current.ok && !this.currentLetter && this.scenarios.length < MAX_SCENARIOS && !!this.nextLetter;
+    canSave() {
+      return this.dirty && this.current.ok;
     },
-    canUpdate() {
-      return this.current.ok && !this.currentLetter && this.scenarios.some((sc) => sc.letter === this.activeLetter);
+    canSaveNew() {
+      return this.current.ok
+        && (this.dirty || !this.activeScenario)
+        && this.scenarios.length < MAX_SCENARIOS
+        && !!this.nextLetter;
     },
-    setHint() {
+    saveHint() {
       if (!this.current.ok) return "Fill in the missing inputs first.";
-      if (this.currentLetter) return `These settings are scenario ${this.currentLetter}.`;
-      if (this.scenarios.length >= MAX_SCENARIOS) return `${MAX_SCENARIOS} scenarios is the most; remove one to set another.`;
+      const full = this.scenarios.length >= MAX_SCENARIOS;
+      if (this.dirty) {
+        return full
+          ? `Save the changes to ${this.activeLetter}, or discard them. ${MAX_SCENARIOS} scenarios is the most; remove one to save another.`
+          : `Save the changes to ${this.activeLetter}, or save them as scenario ${this.nextLetter} and leave ${this.activeLetter} as it was.`;
+      }
+      if (this.activeScenario) {
+        return `Scenario ${this.activeLetter} is in the side panel. Change anything there, then save it to ${this.activeLetter} or as a new scenario.`;
+      }
+      if (full) return `${MAX_SCENARIOS} scenarios is the most; remove one to save another.`;
+      if (this.scenarios.length) return "The side panel is not saved as a scenario: it is the Now column.";
       return "";
     },
     /**
-     * The table's columns: each scenario of this kind of crossing, then the
-     * settings now if they are not one of them yet.
+     * The table's columns: each saved scenario of this kind of crossing, then
+     * the side panel ("Now") when it is not saved as it stands: not a
+     * scenario yet, or one with unsaved changes.
      */
     columns() {
-      const kind = this.solved.kind;
       const cols = [];
       for (const sc of this.scenarios) {
         const info = this.scenarioInfo[sc.letter];
         if (info.otherKind || !info.solved.current.ok) continue;
-        cols.push({ key: sc.letter, letter: sc.letter, name: sc.name, settings: sc.settings, solved: info.solved, isNow: false });
+        const inPanel = sc.letter === this.activeLetter && !this.dirty;
+        cols.push({ key: sc.letter, letter: sc.letter, name: sc.name, settings: sc.settings, solved: info.solved, isNow: false, inPanel });
       }
-      if (this.solved.kind === kind && this.current.ok && !this.currentLetter) {
-        cols.push({ key: "now", letter: "Now", name: "", settings: this.settings, solved: this.solved, isNow: true });
+      if (this.current.ok && (this.dirty || !this.activeScenario)) {
+        const name = this.dirty ? `${this.activeLetter}, edited` : "";
+        cols.push({ key: "now", letter: "Now", name, settings: this.settings, solved: this.solved, isNow: true, inPanel: true });
       }
       const base = Math.max(0, cols.findIndex((c) => !c.isNow && c.letter === this.baseLetter));
       return cols.map((c, i) => ({ ...c, isBase: i === base }));
@@ -1397,16 +1365,16 @@ export default {
     compareHint() {
       const others = this.scenarios.filter((sc) => this.scenarioInfo[sc.letter].otherKind).length;
       if (others && others === this.scenarios.length) {
-        return `The scenarios set so far are for ${this.isSignal ? "an RRFB" : "a pedestrian signal"}. Switch back to compare them, or set these.`;
+        return `The scenarios saved so far are for ${this.isSignal ? "an RRFB" : "a pedestrian signal"}. Switch back to compare them, or save these.`;
       }
-      return "Change any setting to compare it with what is set.";
+      return "Change anything in the side panel to compare it with what is saved.";
     },
     /** "−4 s from A's 21 s" under a result tile, where the settings now differ from the base. */
     tileDelta() {
       const out = {};
       const c = this.comparison;
       if (!c) return out;
-      const now = this.columns.findIndex((col) => col.isNow || col.letter === this.currentLetter);
+      const now = this.columns.findIndex((col) => col.inPanel);
       if (now < 0 || now === c.base) return out;
       const base = this.columns[c.base].letter;
       for (const r of c.rows) {
@@ -1459,26 +1427,52 @@ export default {
     speedCheck() {
       return this.current.ok ? this.current.checks.find((c) => c.id === "speed") : null;
     },
-    calcSummary() {
-      if (!this.timing.ok) return "a complete set of inputs";
-      return `${this.timing.calculated.walk} s of WALK and ${this.timing.calculated.fdw} s of flashing DON'T WALK`;
+    /** WALK and flashing DON'T WALK in the side panel: as set, or as worked out. */
+    timeFields() {
+      const tm = this.timing;
+      const field = (id, key, label, max) => {
+        const raw = this[key];
+        const set = raw !== null && raw !== undefined;
+        const worked = tm.ok ? tm.calculated[id] : null;
+        return {
+          id,
+          key,
+          label,
+          max,
+          set,
+          worked,
+          value: set ? raw : worked ?? "",
+          note: tm.ok ? (id === "walk" ? this.walkWorkedOut : this.fdwWorkedOut) : "",
+        };
+      };
+      return [
+        field("walk", "walkTime", "WALK", 30),
+        field("fdw", "fdwTime", "Flashing DON'T WALK", 45),
+      ];
+    },
+    /** How WALK is worked out: the LPI, 7 s with traffic, and any more the 3 ft/s check needs. */
+    walkWorkedOut() {
+      const tm = this.timing;
+      const parts = [];
+      if (tm.lpi > 0) parts.push(`${this.fmtNum(tm.lpi)} s LPI`);
+      parts.push(`${MUTCD.walk} s with traffic`);
+      if (tm.calculated.walkExtra > 1e-9) parts.push("more for 3 ft/s");
+      return parts.join(" + ");
+    },
+    fdwWorkedOut() {
+      const tm = this.timing;
+      if (tm.mode === "fdw") return `${this.fmtS(tm.pct)} clearance, rounded up`;
+      return `${this.fmtS(tm.pct)} clearance less ${this.fmtS(tm.counted)} of ${tm.mode === "yellow" ? "yellow" : "yellow and red"}, rounded up`;
     },
     walkNote() {
       const tm = this.timing;
       if (!tm.ok) return "Check the inputs";
-      if (tm.overridden) return "As entered";
-      const parts = [];
-      if (tm.lpi > 0) parts.push(`${this.fmtNum(tm.lpi)} s LPI`);
-      parts.push(`${this.fmtNum(numberOr(this.walkBase, 0))} s with traffic`);
-      if (tm.calculated.walkExtra > 1e-9) parts.push("more for 3 ft/s");
-      return parts.join(" + ");
+      return tm.set.walk ? `As set; worked out: ${tm.calculated.walk} s` : this.walkWorkedOut;
     },
     fdwNote() {
       const tm = this.timing;
       if (!tm.ok) return "Check the inputs";
-      if (tm.overridden) return `As entered; worked out: ${tm.calculated.fdw} s`;
-      if (tm.mode === "fdw") return `${this.fmtS(tm.pct)} clearance, rounded up`;
-      return `${this.fmtS(tm.pct)} clearance less ${this.fmtS(tm.counted)} of ${tm.mode === "yellow" ? "yellow" : "yellow and red"}, rounded up`;
+      return tm.set.fdw ? `As set; worked out: ${tm.calculated.fdw} s` : this.fdwWorkedOut;
     },
     modeHint() {
       if (this.clearanceMode === "yellow") {
@@ -1783,33 +1777,60 @@ export default {
     copyOfSettings() {
       return cleanSettings(JSON.parse(JSON.stringify(this.settings)));
     },
-    setScenario() {
-      if (!this.canSet) return;
+    /** The side panel, saved over the scenario loaded in it. */
+    saveScenario() {
+      const sc = this.activeScenario;
+      if (!sc || !this.canSave) return;
+      sc.settings = this.copyOfSettings();
+      this.dropped = null;
+    },
+    /** The side panel, saved as a new scenario, which it then holds. */
+    saveAsNew() {
+      if (!this.canSaveNew) return;
       const letter = this.nextLetter;
       this.scenarios.push({ letter, name: "", settings: this.copyOfSettings() });
       if (!this.scenarios.some((sc) => sc.letter === this.baseLetter)) this.baseLetter = letter;
       this.activeLetter = letter;
+      this.dropped = null;
     },
-    updateScenario() {
-      const sc = this.scenarios.find((x) => x.letter === this.activeLetter);
-      if (sc && this.canUpdate) sc.settings = this.copyOfSettings();
+    /** Back to the scenario as saved. */
+    discardChanges() {
+      if (!this.activeScenario) return;
+      this.applySettings(this.activeScenario.settings);
+      this.dropped = null;
     },
     loadScenario(letter) {
       const sc = this.scenarios.find((x) => x.letter === letter);
       if (!sc) return;
+      // unsaved changes are not lost to a stray click: they can be brought back
+      this.dropped = this.dirty ? { letter: this.activeLetter, settings: this.copyOfSettings(), into: letter } : null;
       this.applySettings(sc.settings);
       this.activeLetter = letter;
+      this.restart();
+    },
+    undoLoad() {
+      const d = this.dropped;
+      if (!d) return;
+      this.applySettings(d.settings);
+      this.activeLetter = this.scenarios.some((sc) => sc.letter === d.letter) ? d.letter : null;
+      this.dropped = null;
       this.restart();
     },
     removeScenario(letter) {
       this.scenarios = this.scenarios.filter((sc) => sc.letter !== letter);
       if (this.baseLetter === letter) this.baseLetter = this.scenarios[0]?.letter || null;
       if (this.activeLetter === letter) this.activeLetter = null;
+      if (this.dropped && this.dropped.into === letter) this.dropped = null;
     },
     clearScenarios() {
       this.scenarios = [];
       this.baseLetter = null;
       this.activeLetter = null;
+      this.dropped = null;
+    },
+    /** A time typed or slid in the side panel; null goes back to worked out. */
+    setTime(key, value) {
+      this[key] = value;
     },
     /** "all met", or "1 ✕ · 2 !" for Standards and guidance not met. */
     issueText(iss) {
@@ -1838,9 +1859,12 @@ export default {
       }
       this.useLanes = on;
     },
+    /** Every setting back to its default, no longer any scenario. */
     startOver() {
       Object.assign(this, DEFAULTS);
       this.lanes = withIds(presetLanes(DEFAULTS.preset));
+      this.activeLetter = null;
+      this.dropped = null;
       this.restart();
     },
     usePreset(id) {
@@ -1995,6 +2019,46 @@ export default {
 .ped-area-setup {
   grid-area: setup;
 }
+/* Signal times: what a scenario saves */
+.times-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.times-split {
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.time-field {
+  margin-top: 12px;
+}
+.time-field .slider-field {
+  margin-bottom: 0;
+}
+.time-field__note {
+  margin: 2px 0 0;
+  font-size: 0.78rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  color: rgba(var(--v-theme-on-surface), 0.75);
+}
+.time-field__tag {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  background: rgba(var(--v-theme-on-surface), 0.08);
+  color: rgba(var(--v-theme-on-surface), 0.8);
+}
+.time-field--set .time-field__tag {
+  background: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-on-primary));
+}
 .ped-area-inputs {
   grid-area: inputs;
 }
@@ -2105,20 +2169,6 @@ export default {
 }
 .slider-field {
   margin-bottom: 12px;
-}
-.settings-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-.setting--mid {
-  flex: 1 1 180px;
-  min-width: 160px;
-}
-.setting--narrow {
-  flex: 0 1 120px;
-  min-width: 100px;
 }
 .mode-toggle {
   flex-wrap: wrap;
@@ -2361,6 +2411,45 @@ input.scenario__name[type="text"]:focus {
   gap: 6px 10px;
   margin-top: 12px;
 }
+.scenario__state {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 5px;
+  border-radius: 5px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  background: rgba(var(--v-theme-primary), 0.14);
+  color: rgb(var(--v-theme-primary));
+}
+.scenario__state--dirty {
+  background: #fef3c7;
+  color: #78350f;
+}
+.scenario-dropped {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 10px;
+  font-size: 0.82rem;
+}
+.unsaved-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fffbeb;
+  font-size: 0.82rem;
+  font-variant-numeric: tabular-nums;
+}
+.unsaved-list li + li {
+  margin-top: 2px;
+}
+.unsaved-list__label {
+  display: inline-block;
+  min-width: 8.5rem;
+  opacity: 0.8;
+}
 .scenario-set .setup-card__hint {
   margin: 0;
 }
@@ -2427,6 +2516,17 @@ input.scenario__name[type="text"]:focus {
 }
 .cell-value {
   display: block;
+}
+.cell-set {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  vertical-align: 1px;
+  background: rgb(var(--v-theme-primary));
+  color: rgb(var(--v-theme-on-primary));
 }
 .cell-delta {
   display: block;

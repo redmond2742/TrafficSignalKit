@@ -1,6 +1,6 @@
 <template>
   <div class="tsp-dashboard-view">
-    <h1 class="h1-center-text dashboard-title">TSP Dashboard</h1>
+    <h1 class="h1-center-text dashboard-title">TSP Dashboard<InfoTip :topic="help.overview" /></h1>
 
     <div v-if="!dashboardReady" class="input-panel">
       <InputBox
@@ -18,7 +18,7 @@
 
     <div v-else class="dashboard-content">
       <v-card class="tool-card" variant="outlined">
-        <v-card-title class="card-title">TSP Channels and Event Frequency</v-card-title>
+        <v-card-title class="card-title">TSP Channels and Event Frequency<InfoTip :topic="help.frequency" /></v-card-title>
         <v-card-text class="card-body">
           <v-table density="compact">
             <thead>
@@ -49,7 +49,7 @@
       </v-card>
 
       <v-card class="tool-card" variant="outlined">
-        <v-card-title class="card-title">TSP Enumeration Time Series</v-card-title>
+        <v-card-title class="card-title">TSP Enumeration Time Series<InfoTip :topic="help.enumeration" /></v-card-title>
         <v-card-text class="card-body">
           <Scatter v-if="tspEnumerationChartData.datasets.length" :data="tspEnumerationChartData" :options="tspEnumerationChartOptions" />
           <div v-else class="empty-state">No plottable TSP enumerations found.</div>
@@ -57,7 +57,7 @@
       </v-card>
 
       <v-card class="tool-card" variant="outlined">
-        <v-card-title class="card-title">TSP Events by Channel with Active Phase State</v-card-title>
+        <v-card-title class="card-title">TSP Events by Channel with Active Phase State<InfoTip :topic="help.phaseState" /></v-card-title>
         <v-card-text class="card-body">
           <Scatter v-if="tspPhaseChartData.datasets.length" :data="tspPhaseChartData" :options="tspPhaseChartOptions" />
           <div v-else class="empty-state">No TSP phase-state points available.</div>
@@ -65,7 +65,7 @@
       </v-card>
 
       <v-card class="tool-card" variant="outlined">
-        <v-card-title class="card-title">TSP Check In / Check Out Pair Durations by Channel</v-card-title>
+        <v-card-title class="card-title">TSP Check In / Check Out Pair Durations by Channel<InfoTip :topic="help.pairs" /></v-card-title>
         <v-card-text class="card-body">
           <Scatter
             v-if="checkInOutPairChartData.datasets.length"
@@ -77,7 +77,7 @@
       </v-card>
 
       <v-card class="tool-card" variant="outlined">
-        <v-card-title class="card-title">Channel Timing Metrics (Check-In/Out and TSP On/Off)</v-card-title>
+        <v-card-title class="card-title">Channel Timing Metrics (Check-In/Out and TSP On/Off)<InfoTip :topic="help.metrics" /></v-card-title>
         <v-card-text class="card-body">
           <v-table density="compact">
             <thead>
@@ -106,7 +106,7 @@
       </v-card>
 
       <v-card class="tool-card" variant="outlined">
-        <v-card-title class="card-title">Detailed TSP Event Pairs</v-card-title>
+        <v-card-title class="card-title">Detailed TSP Event Pairs<InfoTip :topic="help.detail" /></v-card-title>
         <v-card-text class="card-body table-scroll">
           <v-table density="compact">
             <thead>
@@ -153,9 +153,11 @@ import {
   LinearScale,
 } from "chart.js";
 import InputBox from "../components/foundational/InputBox.vue";
+import InfoTip from "../components/foundational/InfoTip.vue";
 import convertTime from "../mixins/convertTime";
 import enumerationObj from "../data/enumerations.json";
 import { sampleHighResLog, SAMPLE_NOTE } from "../utils/sampleData.js";
+import { TSP_DASHBOARD_HELP } from "../data/dashboardHelp.js";
 
 ChartJS.register(Title, Tooltip, Legend, PointElement, LineElement, LinearScale);
 
@@ -179,12 +181,15 @@ const CHANNEL_COLORS = [
 export default {
   name: "TSPDashboard",
   components: {
+    InfoTip,
     InputBox,
     Scatter,
   },
   mixins: [convertTime],
   data() {
     return {
+      // what each card shows, for its (i)
+      help: TSP_DASHBOARD_HELP,
       sampleNote: SAMPLE_NOTE,
       inputData: "",
       dashboardReady: false,
@@ -825,6 +830,8 @@ export default {
 .card-title {
   font-size: 0.95rem;
   padding: 10px 14px 4px;
+  /* wrap rather than cut a long title off, and its (i) with it */
+  white-space: normal;
 }
 
 .card-body {

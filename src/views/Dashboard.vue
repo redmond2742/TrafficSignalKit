@@ -1,6 +1,8 @@
 <template>
   <div class="dashboard-view">
-    <h1 class="h1-center-text dashboard-title">{{ dashboardTitle }}</h1>
+    <h1 class="h1-center-text dashboard-title">
+      {{ dashboardTitle }}<InfoTip :topic="help.overview" />
+    </h1>
 
     <div v-if="dashboardReady" class="file-summary">
       <div class="file-summary-item">
@@ -43,7 +45,7 @@
             </v-col>
             <v-col cols="12" md="6">
               <div class="status-row">
-                <span class="label">Detector status:</span>
+                <span class="label">Detector status:<InfoTip :topic="help.detectorStatus" /></span>
                 <v-chip
                   :color="statusColor"
                   :variant="statusVariant"
@@ -53,7 +55,7 @@
                 </v-chip>
               </div>
               <div class="preemption-status">
-                <div class="preemption-title">Preemption events</div>
+                <div class="preemption-title">Preemption events<InfoTip :topic="help.preemption" /></div>
                 <div
                   v-if="preemptionEvents.length"
                   class="preemption-box preemption-box--alert"
@@ -103,7 +105,7 @@
       </v-card>
 
       <v-card class="plot-card" variant="outlined">
-        <v-card-title class="card-title">Detector &amp; Phase Plot</v-card-title>
+        <v-card-title class="card-title">Detector &amp; Phase Plot<InfoTip :topic="help.detectorPlot" /></v-card-title>
         <v-card-text class="card-body">
           <PlotDetectionTimeSeries
             :plotData="detectionEvents"
@@ -114,7 +116,7 @@
 
       <div class="stacked-tools">
         <v-card class="tool-card" variant="outlined">
-          <v-card-title class="card-title">Phase &amp; Split Table</v-card-title>
+          <v-card-title class="card-title">Phase &amp; Split Table<InfoTip :topic="help.splitTable" /></v-card-title>
           <v-card-text class="card-body">
             <ProcessSplitHistory
               ref="splitHistory"
@@ -126,14 +128,14 @@
           </v-card-text>
         </v-card>
         <v-card class="tool-card" variant="outlined">
-          <v-card-title class="card-title">Phase Termination Reasons</v-card-title>
+          <v-card-title class="card-title">Phase Termination Reasons<InfoTip :topic="help.terminationTable" /></v-card-title>
           <TerminationReasonTable
             class="card-body"
             :tableData="splitHistoryRows"
           ></TerminationReasonTable>
         </v-card>
         <v-card class="tool-card" variant="outlined">
-          <v-card-title class="card-title">Pedestrian Investigator</v-card-title>
+          <v-card-title class="card-title">Pedestrian Investigator<InfoTip :topic="help.pedestrian" /></v-card-title>
           <v-card-text class="card-body">
             <PedestrianInvestigator
               ref="pedestrianInvestigator"
@@ -147,7 +149,7 @@
 
       <v-card class="tool-card" variant="outlined">
         <v-card-title class="card-title card-title--actions">
-          <span>High Resolution Explainer Tool</span>
+          <span>High Resolution Explainer Tool<InfoTip :topic="help.explainer" /></span>
           <v-btn
             size="small"
             variant="text"
@@ -237,6 +239,7 @@
 <script>
 import PlotDetectionTimeSeries from "../components/foundational/PlotDetectionTimeSeries.vue";
 import InputBox from "../components/foundational/InputBox.vue";
+import InfoTip from "../components/foundational/InfoTip.vue";
 import ProcessSplitHistory from "../components/ProcessSplitHistory.vue";
 import TableDisplaySplit from "../components/foundational/TableDisplaySplit.vue";
 import TerminationReasonTable from "../components/foundational/TerminationReasonTable.vue";
@@ -244,11 +247,13 @@ import PedestrianInvestigator from "./PedestrianInvestigator.vue";
 import convertTime from "../mixins/convertTime";
 import enumerationObj from "../data/enumerations.json";
 import { sampleHighResLog, SAMPLE_NOTE } from "../utils/sampleData.js";
+import { SIGNAL_DASHBOARD_HELP } from "../data/dashboardHelp.js";
 
 export default {
   name: "Dashboard",
   components: {
     InputBox,
+    InfoTip,
     PlotDetectionTimeSeries,
     ProcessSplitHistory,
     TableDisplaySplit,
@@ -258,6 +263,8 @@ export default {
   mixins: [convertTime],
   data() {
     return {
+      // what each card shows, for its (i)
+      help: SIGNAL_DASHBOARD_HELP,
       sampleNote: SAMPLE_NOTE,
       inputData: "",
       dashboardReady: false,
@@ -602,6 +609,8 @@ export default {
 .card-title {
   font-size: 0.95rem;
   padding: 10px 14px 4px;
+  /* wrap rather than cut a long title off, and its (i) with it */
+  white-space: normal;
 }
 
 .card-title--actions {
